@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ESP32-BLE Web Bluetooth</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            max-width: 500px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            text-align: center;
+        }
+        
+        h1 {
+            color: #667eea;
+            margin-bottom: 10px;
+            font-size: 28px;
+        }
+        
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+        
+        .device-info {
+            background: #f0f4ff;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            display: none;
+        }
+        
+        .device-info.show {
+            display: block;
+        }
+        
+        .device-name {
+            color: #667eea;
+            font-weight: bold;
+            font-size: 18px;
+        }
+        
+        .btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 18px;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin: 10px;
+            min-width: 200px;
+        }
+        
+        .btn:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+        }
+        
+        .btn:active {
+            transform: translateY(0);
+        }
+        
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .btn-disconnect {
+            background: #e74c3c;
+        }
+        
+        .btn-disconnect:hover {
+            background: #c0392b;
+        }
+        
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 10px;
+            font-size: 14px;
+        }
+        
+        .status.info {
+            background: #e3f2fd;
+            color: #1976d2;
+        }
+        
+        .status.success {
+            background: #e8f5e9;
+            color: #388e3c;
+        }
+        
+        .status.error {
+            background: #ffebee;
+            color: #d32f2f;
+        }
+        
+        .status.warning {
+            background: #fff3e0;
+            color: #f57c00;
+        }
+        
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+            display: none;
+        }
+        
+        .loader.show {
+            display: block;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .icon {
+            font-size: 60px;
+            margin-bottom: 20px;
+        }
+        
+        .instructions {
+            background: #fff9e6;
+            padding: 15px;
+            border-radius: 10px;
+            margin-top: 20px;
+            text-align: left;
+            font-size: 12px;
+            color: #666;
+        }
+        
+        .instructions h3 {
+            color: #f57c00;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+        
+        .instructions ol {
+            margin-left: 20px;
+        }
+        
+        .instructions li {
+            margin-bottom: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="icon">🔵</div>
+        <h1>ESP32-BLE Connect</h1>
+        <p class="subtitle">Web Bluetooth Connection</p>
+        
+        <div id="status" class="status info" style="display: none;"></div>
+        <div class="loader" id="loader"></div>
+        
+        <div class="device-info" id="deviceInfo">
+            <div>Connected to:</div>
+            <div class="device-name" id="deviceName">ESP32-BLE</div>
+        </div>
+        
+        <button class="btn" id="connectBtn" onclick="connectBluetooth()">
+            Connect to ESP32-BLE
+        </button>
+        
+        <button class="btn btn-disconnect" id="disconnectBtn" onclick="disconnectBluetooth()" style="display: none;">
+            Disconnect
+        </button>
+        
+        <div class="instructions">
+            <h3>📋 Instructions:</h3>
+            <ol>
+                <li>Click "Connect to ESP32-BLE" button above</li>
+                <li>Select "ESP32-BLE" from the device list</li>
+                <li>Check your ESP32 screen for pairing request</li>
+                <li>Tap "Accept" on the ESP32 screen</li>
+                <li>Connection complete!</li>
+            </ol>
+        </div>
+    </div>
+
+    <script>
+        let bluetoothDevice = null;
+        let bluetoothServer = null;
+        let bluetoothService = null;
+        let bluetoothCharacteristic = null;
+
+        // BLE Service and Characteristic UUIDs (matching ESP32 setup)
+        const SERVICE_UUID = '12345678-1234-1234-1234-123456789abc';
+        const CHARACTERISTIC_UUID = '87654321-4321-4321-4321-cba987654321';
+
+        function showStatus(message, type = 'info') {
+            const statusDiv = document.getElementById('status');
+            statusDiv.textContent = message;
+            statusDiv.className = `status ${type}`;
+            statusDiv.style.display = 'block';
+            console.log(`[${type.toUpperCase()}] ${message}`);
+        }
+
+        function showLoader(show) {
+            const loader = document.getElementById('loader');
+            loader.classList.toggle('show', show);
+        }
+
+        async function connectBluetooth() {
+            const connectBtn = document.getElementById('connectBtn');
+            const disconnectBtn = document.getElementById('disconnectBtn');
+            const deviceInfo = document.getElementById('deviceInfo');
+
+            try {
+                // Check if Web Bluetooth is supported
+                if (!navigator.bluetooth) {
+                    showStatus('❌ Web Bluetooth not supported in this browser. Try Chrome or Edge.', 'error');
+                    return;
+                }
+
+                showStatus('🔍 Searching for ESP32-BLE...', 'info');
+                showLoader(true);
+                connectBtn.disabled = true;
+
+                // Request Bluetooth device
+                console.log('Requesting Bluetooth device...');
+                bluetoothDevice = await navigator.bluetooth.requestDevice({
+                    filters: [{ name: 'ESP32-BLE' }],
+                    optionalServices: [SERVICE_UUID]
+                });
+
+                console.log('Device selected:', bluetoothDevice.name);
+                showStatus('📱 Connecting to ' + bluetoothDevice.name + '...', 'info');
+
+                // Add disconnect event listener
+                bluetoothDevice.addEventListener('gattserverdisconnected', onDisconnected);
+
+                // Connect to GATT server
+                console.log('Connecting to GATT server...');
+                bluetoothServer = await bluetoothDevice.gatt.connect();
+                console.log('Connected to GATT server');
+
+                showStatus('🔗 Getting BLE service...', 'info');
+
+                // Get service
+                bluetoothService = await bluetoothServer.getPrimaryService(SERVICE_UUID);
+                console.log('Service found');
+
+                // Get characteristic
+                bluetoothCharacteristic = await bluetoothService.getCharacteristic(CHARACTERISTIC_UUID);
+                console.log('Characteristic found');
+
+                // Success!
+                showLoader(false);
+                showStatus('✅ Successfully connected to ESP32-BLE!', 'success');
+                document.getElementById('deviceName').textContent = bluetoothDevice.name;
+                deviceInfo.classList.add('show');
+                connectBtn.style.display = 'none';
+                disconnectBtn.style.display = 'inline-block';
+
+                // Read initial value
+                try {
+                    const value = await bluetoothCharacteristic.readValue();
+                    const decoder = new TextDecoder('utf-8');
+                    const message = decoder.decode(value);
+                    console.log('Initial value:', message);
+                    showStatus('✅ Connected! Message from ESP32: "' + message + '"', 'success');
+                } catch (error) {
+                    console.log('Could not read initial value:', error);
+                }
+
+            } catch (error) {
+                showLoader(false);
+                connectBtn.disabled = false;
+                
+                if (error.name === 'NotFoundError') {
+                    showStatus('❌ ESP32-BLE device not found. Make sure it\'s powered on.', 'error');
+                } else if (error.name === 'SecurityError') {
+                    showStatus('❌ Security error. Make sure you\'re using HTTPS.', 'error');
+                } else if (error.message.includes('User cancelled')) {
+                    showStatus('⚠️ Connection cancelled by user.', 'warning');
+                } else {
+                    showStatus('❌ Connection failed: ' + error.message, 'error');
+                }
+                console.error('Bluetooth connection error:', error);
+            }
+        }
+
+        async function disconnectBluetooth() {
+            if (bluetoothDevice && bluetoothDevice.gatt.connected) {
+                try {
+                    await bluetoothDevice.gatt.disconnect();
+                    showStatus('🔌 Disconnected from ESP32-BLE', 'info');
+                } catch (error) {
+                    console.error('Disconnect error:', error);
+                }
+            }
+            resetUI();
+        }
+
+        function onDisconnected(event) {
+            console.log('Device disconnected:', event.target.name);
+            showStatus('🔌 Device disconnected', 'warning');
+            resetUI();
+        }
+
+        function resetUI() {
+            const connectBtn = document.getElementById('connectBtn');
+            const disconnectBtn = document.getElementById('disconnectBtn');
+            const deviceInfo = document.getElementById('deviceInfo');
+
+            connectBtn.style.display = 'inline-block';
+            connectBtn.disabled = false;
+            disconnectBtn.style.display = 'none';
+            deviceInfo.classList.remove('show');
+            bluetoothDevice = null;
+            bluetoothServer = null;
+            bluetoothService = null;
+            bluetoothCharacteristic = null;
+        }
+
+        // Check browser support on load
+        window.addEventListener('load', () => {
+            if (!navigator.bluetooth) {
+                showStatus('⚠️ Web Bluetooth not supported. Please use Chrome or Edge browser.', 'warning');
+                document.getElementById('connectBtn').disabled = true;
+            }
+        });
+    </script>
+</body>
+</html>
